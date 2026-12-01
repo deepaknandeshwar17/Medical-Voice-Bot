@@ -5,6 +5,7 @@ target_language and retrieved context vary per turn, so they live in the user
 message instead, per the prompt-caching structure in spec section 6.
 """
 import re
+from datetime import date
 
 from app.config import REPO_ROOT, settings
 from app.services import claude_client, embeddings, vector_store
@@ -124,8 +125,10 @@ async def answer(
     context_text = _build_context_text(transcript)
 
     language_name = LANGUAGE_NAMES.get(target_language, target_language)
+    _today = date.today()
     user_message = (
-        f"target_language: {language_name}\n\n"
+        f"target_language: {language_name}\n"
+        f"today's date: {_today.isoformat()} ({_today.strftime('%A')})\n\n"
         f"Retrieved context:\n{context_text}\n\n"
         f"Question: {transcript}"
     )
@@ -168,8 +171,10 @@ async def answer_streaming(transcript: str, target_language: str, conversation_h
     context_text = _build_context_text(transcript)
 
     language_name = LANGUAGE_NAMES.get(target_language, target_language)
+    _today = date.today()
     user_message = (
-        f"target_language: {language_name}\n\n"
+        f"target_language: {language_name}\n"
+        f"today's date: {_today.isoformat()} ({_today.strftime('%A')})\n\n"
         f"Retrieved context:\n{context_text}\n\n"
         f"Question: {transcript}"
     )

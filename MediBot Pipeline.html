@@ -1,0 +1,284 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>MediBot Pipeline</title>
+<style>
+  :root{
+    --bg:#f7f5f0;
+    --surface:#ffffff;
+    --border:#ddd7ca;
+    --text:#211d17;
+    --text-dim:#6f6a5c;
+    --accent:#0f6e6e;
+    --tier0-bg:#f7e6e3; --tier0-border:#b3413a; --tier0-text:#7a2b24;
+    --tier1-bg:#eceae4; --tier1-border:#8a8578; --tier1-text:#524e43;
+    --tier2-bg:#e2eef5; --tier2-border:#2f6f9e; --tier2-text:#1d4a68;
+    --tier3-bg:#eae3f2; --tier3-border:#6a4c93; --tier3-text:#452f66;
+    --arrow:#b8b2a3;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#17150f;
+      --surface:#211e17;
+      --border:#3a362b;
+      --text:#efe9dc;
+      --text-dim:#a39c8a;
+      --accent:#4fc3c3;
+      --tier0-bg:#3a201d; --tier0-border:#c65a4f; --tier0-text:#f0b3ab;
+      --tier1-bg:#2c2a22; --tier1-border:#9d9787; --tier1-text:#d4cfc0;
+      --tier2-bg:#1c3345; --tier2-border:#5a9cc9; --tier2-text:#b9dbee;
+      --tier3-bg:#2e2440; --tier3-border:#9b7ac9; --tier3-text:#d9c9ef;
+      --arrow:#4a4638;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#17150f;
+    --surface:#211e17;
+    --border:#3a362b;
+    --text:#efe9dc;
+    --text-dim:#a39c8a;
+    --accent:#4fc3c3;
+    --tier0-bg:#3a201d; --tier0-border:#c65a4f; --tier0-text:#f0b3ab;
+    --tier1-bg:#2c2a22; --tier1-border:#9d9787; --tier1-text:#d4cfc0;
+    --tier2-bg:#1c3345; --tier2-border:#5a9cc9; --tier2-text:#b9dbee;
+    --tier3-bg:#2e2440; --tier3-border:#9b7ac9; --tier3-text:#d9c9ef;
+    --arrow:#4a4638;
+    color-scheme: dark;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:"IBM Plex Sans", -apple-system, Segoe UI, sans-serif;
+    padding-inline:20px;
+    padding-block: 32px 48px;
+  }
+  .wrap{max-width:720px; margin:0 auto;}
+
+  header{margin-bottom:28px;}
+  .eyebrow{
+    font-family:"IBM Plex Mono", ui-monospace, monospace;
+    font-size:12px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--accent);
+    margin:0 0 6px;
+  }
+  h1{
+    font-size:26px;
+    line-height:1.2;
+    margin:0 0 8px;
+    text-wrap:balance;
+    letter-spacing:-.01em;
+  }
+  .sub{
+    color:var(--text-dim);
+    font-size:14.5px;
+    line-height:1.55;
+    max-width:60ch;
+    margin:0;
+  }
+
+  .legend{
+    display:flex; flex-wrap:wrap; gap:10px 18px;
+    margin:20px 0 32px;
+    padding:12px 16px;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:10px;
+  }
+  .legend-item{display:flex; align-items:center; gap:7px; font-size:12.5px; color:var(--text-dim);}
+  .swatch{width:10px; height:10px; border-radius:3px; flex:none;}
+
+  .pipeline{display:flex; flex-direction:column; align-items:center;}
+
+  .node{
+    width:100%;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:14px 18px;
+    text-align:center;
+  }
+  .node .label{
+    font-family:"IBM Plex Mono", ui-monospace, monospace;
+    font-size:11.5px;
+    letter-spacing:.04em;
+    color:var(--text-dim);
+    text-transform:uppercase;
+    margin-bottom:3px;
+  }
+  .node .title{font-size:15px; font-weight:600;}
+  .node .detail{font-size:12.5px; color:var(--text-dim); margin-top:4px; line-height:1.45;}
+
+  .arrow{
+    width:2px; height:22px;
+    background:var(--arrow);
+    position:relative;
+    flex:none;
+  }
+  .arrow::after{
+    content:"";
+    position:absolute; left:50%; bottom:0; transform:translateX(-50%);
+    width:0; height:0;
+    border-left:5px solid transparent;
+    border-right:5px solid transparent;
+    border-top:6px solid var(--arrow);
+  }
+
+  .tier{
+    border-width:1.5px;
+    position:relative;
+  }
+  .tier .badge{
+    display:inline-block;
+    font-family:"IBM Plex Mono", ui-monospace, monospace;
+    font-size:10.5px;
+    letter-spacing:.06em;
+    font-weight:600;
+    padding:2px 8px;
+    border-radius:999px;
+    margin-bottom:6px;
+  }
+  .tier0{background:var(--tier0-bg); border-color:var(--tier0-border);}
+  .tier0 .badge{background:var(--tier0-border); color:var(--tier0-bg);}
+  .tier1{background:var(--tier1-bg); border-color:var(--tier1-border);}
+  .tier1 .badge{background:var(--tier1-border); color:var(--tier1-bg);}
+  .tier2{background:var(--tier2-bg); border-color:var(--tier2-border);}
+  .tier2 .badge{background:var(--tier2-border); color:var(--tier2-bg);}
+  .tier3{background:var(--tier3-bg); border-color:var(--tier3-border);}
+  .tier3 .badge{background:var(--tier3-border); color:var(--tier3-bg);}
+
+  .branch-out{
+    display:flex; align-items:center; gap:8px;
+    font-size:12px; color:var(--text-dim);
+    margin-top:8px;
+  }
+  .branch-out .dot{width:6px; height:6px; border-radius:50%; background:var(--tier0-border); flex:none;}
+
+  .fork-label{
+    font-family:"IBM Plex Mono", ui-monospace, monospace;
+    font-size:11px; letter-spacing:.05em; text-transform:uppercase;
+    color:var(--text-dim);
+    margin: 4px 0 10px;
+  }
+  .fork{
+    width:100%;
+    display:flex; gap:16px;
+    flex-wrap:wrap;
+  }
+  .fork > .node{flex:1 1 240px;}
+
+  .endnote{
+    width:100%;
+    border:1px dashed var(--tier0-border);
+    background:var(--tier0-bg);
+    color:var(--tier0-text);
+    border-radius:10px;
+    padding:10px 16px;
+    font-size:12.5px;
+    text-align:center;
+  }
+
+  footer{
+    margin-top:36px;
+    padding-top:16px;
+    border-top:1px solid var(--border);
+    font-size:12px;
+    color:var(--text-dim);
+    display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap;
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Request pipeline</p>
+    <h1>Tiered voice routing — only Tier 2 &amp; 3 ever call an LLM</h1>
+    <p class="sub">Every turn is classified cheapest-first. Tier 0/1 answer from pre-synthesized audio with zero LLM cost; only a genuine question or action escalates to a live model call.</p>
+  </header>
+
+  <div class="legend">
+    <div class="legend-item"><span class="swatch" style="background:var(--tier0-border)"></span>Tier 0 — safety (deterministic)</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--tier1-border)"></span>Tier 1 — intent cache (no LLM)</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--tier2-border)"></span>Tier 2 — RAG (Q&amp;A only)</div>
+    <div class="legend-item"><span class="swatch" style="background:var(--tier3-border)"></span>Tier 3 — agent (tools + SQLite)</div>
+  </div>
+
+  <div class="pipeline">
+
+    <div class="node">
+      <div class="label">Browser</div>
+      <div class="title">Mic or text input</div>
+      <div class="detail">POST /voice/turn (audio) or /voice/text</div>
+    </div>
+    <div class="arrow"></div>
+
+    <div class="node">
+      <div class="label">FastAPI</div>
+      <div class="title">Sarvam STT · mode=translate</div>
+      <div class="detail">Hindi / Kannada / English / code-mixed → normalized English text</div>
+    </div>
+    <div class="arrow"></div>
+
+    <div class="node tier tier0">
+      <span class="badge">Tier 0 · safety.py</span>
+      <div class="title">Emergency &amp; crisis detection</div>
+      <div class="detail">Keyword backstop + embedding vs. exemplars, threshold 0.85, calibrated</div>
+      <div class="branch-out"><span class="dot"></span>match → pre-synthesized emergency reply, transfer_to_human, stop</div>
+    </div>
+    <div class="arrow"></div>
+
+    <div class="node tier tier1">
+      <span class="badge">Tier 1 · intent_cache.py</span>
+      <div class="title">Canonical intent match</div>
+      <div class="detail">7 intents, margin-based (top − runner-up ≥ 0.10, floor ≥ 0.75)</div>
+      <div class="branch-out"><span class="dot" style="background:var(--tier1-border)"></span>hit → pre-synthesized reply audio, stop</div>
+    </div>
+    <div class="arrow"></div>
+
+    <div class="node">
+      <div class="label">Router</div>
+      <div class="title">Which tier answers this?</div>
+      <div class="detail">Sticky Tier 3 mid-flow, or action keyword, or "yes" answering the bot's own invitation</div>
+    </div>
+    <div class="arrow"></div>
+
+    <p class="fork-label">router picks exactly one</p>
+    <div class="fork">
+      <div class="node tier tier2">
+        <span class="badge">Tier 2 · rag.py</span>
+        <div class="title">Retrieval Q&amp;A</div>
+        <div class="detail">FAISS top-3 + always-included summary chunks → Claude Haiku, grounded, no tool access, streams per-sentence</div>
+      </div>
+      <div class="node tier tier3">
+        <span class="badge">Tier 3 · agent.py</span>
+        <div class="title">Tool-calling agent</div>
+        <div class="detail">Claude Haiku + 7 tools + SQLite — book / cancel / refill, confirms ambiguous matches before acting</div>
+      </div>
+    </div>
+    <div class="arrow"></div>
+
+    <div class="node">
+      <div class="label">Sarvam TTS</div>
+      <div class="title">Live synthesis, target language</div>
+      <div class="detail">Tier 2 streams per sentence; Tier 3 synthesizes the final reply</div>
+    </div>
+    <div class="arrow"></div>
+
+    <div class="node">
+      <div class="label">Frontend</div>
+      <div class="title">Reply rendered + spoken</div>
+      <div class="detail">English transcript on screen, target-language audio played, tier + latency_ms logged</div>
+    </div>
+
+  </div>
+
+  <footer>
+    <span>MediBot — tiered voice pipeline</span>
+    <span>docs/ARCHITECTURE.md</span>
+  </footer>
+</div>
+
+</body></html>

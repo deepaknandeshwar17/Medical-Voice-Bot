@@ -7,3 +7,4 @@ __pycache__/
 node_modules/
 .venv/
 venv/
+docs/INTERVIEW_SCRIPT.md

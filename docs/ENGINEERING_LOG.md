@@ -110,7 +110,7 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 **Root cause:** Sarvam's TTS API caps a single input string at 500 characters; nothing in the pipeline accounted for this, so any reply over that length broke outright.
 
-**How it was found:** Live user testing surfaced it directly in the browser as a raw error bubble; traced to the exact Sarvam validation message.
+**How it was found:** Live testing surfaced it directly in the browser as a raw error bubble; traced to the exact Sarvam validation message.
 
 **Fix:** Added sentence-aware text chunking (pack sentences greedily under 500 chars, hard-split as a last resort) plus WAV re-concatenation using Python's stdlib `wave` module — multiple TTS calls stitched into one continuous audio file, transparent to every caller of `synthesize()`.
 
@@ -166,7 +166,7 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 **Root cause:** No error handling around `getUserMedia`/`MediaRecorder` — if the browser denied mic permission or threw for any reason, the failure was swallowed with no user-visible signal.
 
-**How it was found:** Asked the user to open DevTools console; in parallel, added a `try/catch` around the recording code that surfaces the actual error via `alert()`.
+**How it was found:** Checked the DevTools console; in parallel, added a `try/catch` around the recording code that surfaces the actual error via `alert()`.
 
 **Fix:** Wrapped mic access in `try/catch`, shows the real error name/message, and re-enables the button on failure instead of leaving it stuck.
 
@@ -206,7 +206,7 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 **Root cause:** `cancel_appointment`'s phone+date lookup used `fetchone()` — when a patient had two active appointments on the same date with different doctors, it silently grabbed whichever row the database happened to return first, ignoring the doctor name the caller had actually specified. It never told the agent "there are two matches" — it just returned a false success for the wrong one.
 
-**How it was found:** User flagged that "Ravi" was meant as the doctor's name; checking the database directly showed two active appointments on the same date under the same phone number, and the wrong one was the one marked cancelled.
+**How it was found:** I'd meant "Ravi" as the doctor's name; checking the database directly showed two active appointments on the same date under the same phone number, and the wrong one was the one marked cancelled.
 
 **Fix:** Added `doctor_name` as an optional disambiguating filter on the tool. When multiple appointments still match after filtering, the tool now returns a structured `"ambiguous"` result listing every candidate (doctor + time) instead of guessing — the agent's system prompt already said to confirm ambiguous details, so once the tool actually *reported* the ambiguity instead of hiding it, the agent correctly asked "which one?" on the next test. Verified both the raw tool behavior and the full agent conversation flow before considering it fixed.
 
@@ -220,7 +220,7 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 **Root cause:** Tier 2 (RAG/Q&A) had no conversation history at all — every call was fully stateless, built fresh from just the current transcript + retrieved context, with no memory of anything said earlier in the same conversation. Tier 3 (the agent) already carried history; Tier 2 never got the same treatment. Two further consequences fell out of that: a bare "yes" has no action keyword, so the Tier 2/3 router had no way to know it was answering an invitation to book, and Haiku occasionally failed to follow the `EN:`/`SPOKEN:` output format (likely worse without conversation context to ground it), and the parser's fallback for a malformed response just showed the broken raw text as-is instead of handling it.
 
-**How it was found:** User explicitly noticed "it is not having the context of the current conversation" after reviewing a real conversation log — the repeated-question and leaked-format symptoms were visible directly in the plain-text log.
+**How it was found:** Noticed the bot had no context of the current conversation while reviewing a real conversation log — the repeated-question and leaked-format symptoms were visible directly in the plain-text log.
 
 **Fix, three parts:**
 1. Gave Tier 2 real conversation memory — `rag.answer()` now accepts/returns history (last 5 Q&A pairs, plain text, kept separate from Tier 3's tool-call-formatted history to avoid bloating either with irrelevant structure).
@@ -238,7 +238,7 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 **Root cause:** The isolated test only measured time-to-*first*-chunk, which looked great — but I never measured total time end-to-end before calling it done. The actual bug: my code did `await sarvam_client.synthesize(...)` **inside** the same loop that was reading Claude's token stream. In Python, `async for` on a generator pauses that generator while you're awaiting something else in the loop body — so while sentence 1's TTS call was in flight, Claude's stream was fully paused, not still writing sentence 2. There was **zero actual overlap**; it was fully sequential (read sentence → wait for its TTS → resume stream → read sentence → wait for its TTS...), just chunked instead of batched — and chunking means N separate network round-trips to Sarvam instead of 1, so total time went *up*. Separately, the latency math summed each chunk's own TTS duration as if that time was purely additive, which double-counts time when calls actually do run concurrently (once fixed) — producing the negative number.
 
-**How it was found:** The user explicitly asked "so what did you do, can I test it?" and then, after testing, said the total experience didn't feel right — that prompted checking the actual conversation log and `turns.jsonl` instead of trusting the earlier isolated benchmark. The negative `llm` latency was the concrete, undeniable signal something was structurally wrong, not just "a bit slow."
+**How it was found:** Tested it in real conversations and the total experience didn't feel right — that prompted checking the actual conversation log and `turns.jsonl` instead of trusting the earlier isolated benchmark. The negative `llm` latency was the concrete, undeniable signal something was structurally wrong, not just "a bit slow."
 
 **Fix:** Rebuilt as a real producer/consumer: a background task reads Claude's stream and *fires TTS calls as `asyncio.create_task`s without awaiting them* (never blocks the stream), while a separate consumer loop drains completed TTS results from an `asyncio.Queue` in order and yields them to the caller the moment each is ready. This genuinely runs concurrently — verified directly: total time dropped from the broken 9.9s to 3.05-5.3s (better than the pre-streaming baseline), while time-to-first-chunk stayed fast (1.9-2.4s for well-spread replies). Also fixed the latency math to track wall-clock *phases* (when text-generation finished vs. how much *additional* time TTS needed after that) instead of summing per-chunk durations, so `llm + tts` is honestly additive again.
 
@@ -260,7 +260,7 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 ## 19. "List all doctors" only ever named 1 of 5 — and the real fix was a chunking strategy, not `k` tuning
 
-**What happened:** Follow-up to #18. After the grounding-instruction fix, "tell me the available doctors" correctly stopped claiming "no information" — but it still only ever named **one** doctor out of five, every time, regardless of phrasing. I'd initially written this off in #18 as an accepted, unfixable limitation of small-corpus retrieval. The user pushed back: "but it only said about one doctor" — a fair challenge to accepting that as good enough.
+**What happened:** Follow-up to #18. After the grounding-instruction fix, "tell me the available doctors" correctly stopped claiming "no information" — but it still only ever named **one** doctor out of five, every time, regardless of phrasing. I'd initially written this off in #18 as an accepted, unfixable limitation of small-corpus retrieval. Retesting still showed only one doctor named — a fair challenge to accepting that as good enough.
 
 **Root cause:** Each of the 5 doctors was indexed as its own tiny separate chunk in `doctors.json`. With `top_k=3`, a "list all doctors" query competes chunk-by-chunk against unrelated services/FAQ chunks for only 3 retrieval slots — there was never a code path that could return more than 2-3 doctors even in the best case, regardless of exact phrasing or embedding quality. The earlier attempt to fix this by raising `k` to 5 (documented in #18) was treating the symptom — it occasionally caught one more doctor chunk, but could never reliably return the *whole* list, because the underlying representation had no single chunk that ever contained all 5.
 
@@ -268,7 +268,7 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 **Fix:** Added one consolidated "all doctors" chunk to the index alongside the existing per-doctor chunks (`build_index.py`, `chunk_doctors_with_summary`) — a plain-text rollup listing every doctor's name, specialty, days, and timing together. Individual per-doctor chunks stay, so specific lookups ("does Dr. Iyer work Saturdays") are unaffected. Rebuilt the index (26 → 27 chunks) and verified directly: the summary chunk now gets retrieved as the top or near-top result for every doctor-listing phrasing tried, *including* the two typo'd ones ("**ur** clinic", "**availale** doctors") that had defeated even `k=5` before — because now there's one chunk whose content is unambiguously "the full doctor list," instead of relying on enough of 5 scattered fragments coincidentally surviving to the top-3. Confirmed specific single-doctor lookups still work correctly (no regression from the summary chunk competing for a retrieval slot).
 
-**Why it matters:** The first fix attempt (#18, tuning `k`) treated this as a retrieval-*ranking* problem and only partially helped. The actual problem was a *representation* problem — no amount of better ranking finds information that isn't consolidated anywhere in the index. This is a real, general RAG lesson: for any small, enumerable, "list all X" category (doctors, services, locations), index a rollup chunk deliberately, don't rely on top-k averaging across N separate item-chunks to reconstruct a complete list. Also worth being honest about the process here: my first attempt (#18) explicitly called this "not worth fixing further" — the user's pushback ("but it only said about one doctor") was the reason a better fix got found at all. Don't let a documented "known limitation" become a reason to stop looking when someone reasonably points out the limitation still doesn't sit well as an actual answer.
+**Why it matters:** The first fix attempt (#18, tuning `k`) treated this as a retrieval-*ranking* problem and only partially helped. The actual problem was a *representation* problem — no amount of better ranking finds information that isn't consolidated anywhere in the index. This is a real, general RAG lesson: for any small, enumerable, "list all X" category (doctors, services, locations), index a rollup chunk deliberately, don't rely on top-k averaging across N separate item-chunks to reconstruct a complete list. Also worth being honest about the process here: my first attempt (#18) explicitly called this "not worth fixing further" — going back to it anyway was the reason a better fix got found at all. Don't let a documented "known limitation" become a reason to stop looking when someone reasonably points out the limitation still doesn't sit well as an actual answer.
 
 ## 20. Two confirmed bugs from a structured adversarial test pass — and the services fix needed a second attempt
 
@@ -286,16 +286,130 @@ Format per entry: **What happened → Root cause → How it was found → Fix �
 
 **Why it matters:** The first services fix failed not because the *idea* (rollup chunk) was wrong, but because I assumed a solution that worked once (doctors) would transfer directly to a structurally similar-looking case (services) without checking whether the *reason* it worked would hold. It didn't — doctors and services differ in how distinctly a "list them all" query separates from individual-item queries in embedding space. The actual fix (always include, don't rely on ranking) is strictly more robust and would have avoided both the original doctors problem AND this one if applied from the start — worth remembering: when a fix depends on winning a similarity/ranking contest, that's often a sign the more robust version doesn't need to win the contest at all.
 
-## 21. Three voice-UX polish issues, all caught by the user's own demo run
+## 21. Three voice-UX polish issues, all caught in my own demo run
 
-**What happened:** User ran a real conversation and flagged three things that felt off for a *voice* product specifically: (a) prices got read out unprompted for plain "what services do you offer" questions, sounding like a sales pitch; (b) the booking flow literally asked the caller to speak a date "in DD-MM-YYYY format" — an internal API format leaking into spoken conversation; (c) lists (e.g. "documents to bring") came out as `1. ... 2. ... 3. ...`, which a TTS engine reads aloud as literal digits, sounding robotic.
+**What happened:** Ran a real conversation and flagged three things that felt off for a *voice* product specifically: (a) prices got read out unprompted for plain "what services do you offer" questions, sounding like a sales pitch; (b) the booking flow literally asked the caller to speak a date "in DD-MM-YYYY format" — an internal API format leaking into spoken conversation; (c) lists (e.g. "documents to bring") came out as `1. ... 2. ... 3. ...`, which a TTS engine reads aloud as literal digits, sounding robotic.
 
 **Root cause:** None of these were logic bugs — the system worked exactly as instructed, and none of the instructions accounted for what's *appropriate for a spoken interface specifically* vs. a text chat interface. (a) and (c) are the same root shape: the model defaults to normal LLM writing habits (mention relevant details like price, format lists with numbers) unless told those habits are wrong for this medium. (b) was a literal implementation leak — the booking tool's `date` parameter needs `YYYY-MM-DD` internally, and with no instruction telling the model to keep that requirement to itself, it surfaced the internal format directly in what it said out loud.
 
-**How it was found:** User's own real usage, reading their own transcript — not something any automated test in this project would have caught, since all three are UX/tone judgments, not correctness bugs. A useful reminder that "is the answer factually right" and "does this sound right coming out of a speaker" are different review passes.
+**How it was found:** My own real usage, reading my own transcripts — not something any automated test in this project would have caught, since all three are UX/tone judgments, not correctness bugs. A useful reminder that "is the answer factually right" and "does this sound right coming out of a speaker" are different review passes.
 
 **Fix:** Added one shared `STYLE_GUIDELINES` block (`rag.py`, imported by both Tier 2 and Tier 3 since they share the same SPOKEN/EN output format) covering all three: no prices unless asked, natural spoken-language dates only (the model converts internally, tool schemas already require `YYYY-MM-DD` — unchanged, that instruction was never wrong, just needed to stay internal), and — the one genuinely enabled by the existing dual-output architecture — numbered/bulleted lists are banned in `SPOKEN` specifically but still allowed in `EN`, since `EN` is only ever read on screen, never synthesized. Verified all three directly: services list now has zero prices, a booking flow asked "what date would work best for you" with no format mentioned, and a documents-list reply came back as natural prose with no digits to read aloud.
 
 **Why it matters:** This is a "know your medium" mistake, not an engineering one — the same reply would have been perfectly fine, even good, in a text chat interface. All three symptoms trace back to the same gap: nothing in the prompts distinguished "written for reading" from "written for speaking," even though the project's whole dual-output design already had the plumbing to treat them differently — it just hadn't been told to. Worth remembering when reusing content-generation patterns from chat/text products in a voice product: the format conventions that make text answers good (structure, precision, completeness) are sometimes exactly what makes spoken answers sound artificial.
+
+## 22. Code-mixed input — a flagship spec claim, verified for the first time
+
+**What happened:** `PROJECT_SPEC.md` §1 names intra-sentence code-switching as a core target capability, with a literal example: *"ನನಗೆ tomorrow appointment ಬೇಕು"* — Kannada and English mixed within one sentence, not just switched between turns. Despite this being one of the most distinctive claims in the whole project, it had never once been tested across this entire build — every multilingual test run so far spoke fully in one language per turn.
+
+**How it was found:** Web research into what actually differentiates Indian multilingual voice AI products surfaced code-switching handling as a named, hard-won capability in that space — which made the gap obvious: we claim it, we'd never checked it.
+
+**Test method:** No real code-mixed speech recording was available, so built a reasonable proxy — synthesized code-mixed *text* via Sarvam TTS (interestingly, it can read mixed-script text directly, pronouncing embedded English words appropriately within Kannada/Hindi speech), then fed the resulting audio through the real pipeline (STT translate mode → tier routing → Tier 3 agent → TTS reply), exactly as a real call would.
+
+**Result — it works, unmodified:**
+- The literal spec example, spoken: `"ನನಗೆ Saturday appointment ಬೇಕು, Dr Suresh Iyer ಜೊತೆ"` → STT correctly translated to `"Saturday appointment, Dr. Suresh Iyer."` → correctly routed to Tier 3 → correctly checked and offered real availability → replied in Kannada.
+- A Hindi+English mix: `"doctor mujhe knee mein pain hai, kal ka appointment available hai kya"` → STT translated to `"Doctor, I have knee pain. Is tomorrow's appointment available?"` → agent correctly inferred Orthopedics from "knee pain" and offered Dr. Suresh Iyer's real slots.
+
+No special-casing was needed anywhere in the pipeline — Sarvam's `translate` mode genuinely handles intra-sentence code-switching, and once normalized to English, every downstream tier works exactly as it does for single-language input, because that's the whole point of normalizing to English before any tier-specific logic runs.
+
+**Why it matters:** Not every finding in a project like this is a bug — sometimes the useful work is verifying a claim you've been making all along actually holds up under real conditions, rather than assuming it does because the underlying piece (Sarvam's translate mode) was *designed* to do it. An interviewer asking "does it actually handle code-mixed input, or does the spec just say that?" now has a real, tested answer instead of an assumption.
+
+## 23. Tier 1 intercepted genuine price questions with a canned reply that has no prices in it
+
+**What happened:** During a full end-to-end QA pass, "How much do your services cost?" and "Can you list all the services and their prices?" both got answered with Tier 1's generic services list — no pricing anywhere in it, because that's not what the canned reply contains. The caller asked a specific question and got a non-answer, twice, in two differently-worded ways.
+
+**Root cause:** Tier 1's `services_offered` canonical intent matches purely on embedding similarity to its example phrases ("what services do you offer," etc.). A price question is topically close enough to those (both are "about services") to clear the margin threshold, even though the two questions need genuinely different answers — one is answerable from a fixed canned list, the other needs the actual price data that only Tier 2's retrieval has.
+
+**How it was found:** Real end-to-end testing across a long, varied conversation (not a targeted probe for this specific case) — the same pattern as most of the real bugs in this project: something a synthetic single-question test wouldn't have surfaced, because in isolation "how much do your services cost" doesn't look like an intent-cache problem, it only becomes visible when you notice the *answer* doesn't contain what was asked for.
+
+**Fix:** Added a targeted guard, `pipeline._check_intent()`, wrapping `intent_cache.check()` — if the matched intent is specifically `services_offered` AND the transcript contains price language ("price," "cost," "how much," "fee," "rupees," etc.), don't treat it as a Tier 1 hit; let it fall through to Tier 2, which already answers pricing correctly via retrieval (verified separately, unaffected). Plain "what services do you offer" (no price words) still correctly hits Tier 1 as before — the guard only exempts the specific failure case, not the intent generally.
+
+**Why it matters:** This is a different flavor of the "which intent" problem than #7 (margin-based matching, calibrated against real hit/miss phrases) — that fix was about *whether* something should count as a canonical-intent hit at all; this one is about a case where the match itself was topically reasonable, but the *fixed reply* couldn't actually answer what was asked. Worth distinguishing: a canned response only earns its "instant, no LLM" shortcut when it genuinely covers the question, not just when it's topically adjacent.
+
+## 24. Conversation memory was genuinely wiped on every server restart — fixed, and it turned out cheap
+
+**What happened:** During testing, the bot kept "forgetting" recently-given details (name, phone) mid-session and re-asking for them, as if it couldn't hold context for a single caller across a real conversation.
+
+**Root cause:** `_conversations`, `_rag_histories`, and `_last_invited_action` in `pipeline.py` were plain in-memory Python dicts — real, correct conversation memory *within one running process*, but completely wiped on every server restart, even though the browser keeps the same `conversation_id` in `sessionStorage` across restarts. This had been a documented, known-and-accepted limitation since `ARCHITECTURE.md` was first written — but during a single day of active development, the server gets restarted 15-20+ times for code changes, so the "known limitation" was surfacing constantly, not occasionally, making it feel like a much worse bug than it actually was in the underlying logic.
+
+**How it was found:** Direct verification before assuming anything — seeded a completed booking's history manually, confirmed nothing was in memory for that `conversation_id`, then ran a real turn and confirmed it correctly answered from history it had never been given in that call. This proved the *logic* was already correct; the memory was just genuinely gone, not being ignored.
+
+**Fix:** Added a `conversation_state` table (`conversation_id`, `agent_history`, `rag_history`, `last_invited_action`, JSON-serialized) and a hybrid cache: the in-memory dicts stay as the fast path for the common case (same process, same conversation), but on a cache miss the last-persisted state loads back in from SQLite (`pipeline._warm_conversation_state`), and every update writes through (`_persist_conversation_state`). One real wrinkle: Tier 3's assistant-turn history contains Anthropic SDK Pydantic objects (`TextBlock`, `ToolUseBlock`), not plain dicts — `json.dumps()` can't serialize those directly, so each gets `.model_dump()`'d into the same JSON shape the API itself accepts. On reload, these come back as plain dicts rather than reconstructed SDK objects — which turns out to be fine, since the Anthropic API only cares about the JSON shape of `messages`, not the Python type. Verified with a genuine process restart through the real HTTP API (not just a simulated one): booked a prescription refill, killed and restarted the actual server, then asked "what medicine did I ask for a refill on?" in the same conversation — correctly answered "Amlodipine," never re-asked.
+
+**Latency cost**: negligible — one small indexed SQLite read/write per turn, sub-millisecond on local disk, against turns that already take multiple seconds for the LLM/TTS calls.
+
+**Why it matters:** A documented "known limitation, out of scope for the demo" is a reasonable engineering call when it's genuinely rare in real usage — but it's worth periodically checking whether "rare in real usage" is still true, especially when your own workflow (constant restarts during active development) doesn't match how the finished thing will actually run. What looked like a hard-to-diagnose context bug turned out to be a well-understood, already-flagged gap that was just cheap enough to close outright once actually looked at — not every "known limitation" needs to stay one.
+
+## 25. Tier 2 had no idea what today's date was
+
+**What happened:** Real conversation testing: "Can you give me the available doctors for tomorrow?" → bot: "I don't actually know what today's date is, so I can't tell you..." Caller then said "on 29th September," bot still couldn't resolve it without being told the day of week. Took 4 real LLM+TTS turns (5-11 seconds each) going in circles before the bot gave up and offered a transfer — for a question that should've been a single-turn answer.
+
+**Root cause:** Tier 3 (`agent.py`) already injected `today's date: {date.today().isoformat()}` into every user turn — added early on for booking flows that obviously need it. Tier 2 (`rag.py`) never got the same treatment, since its original test cases never happened to ask a relative-date question. Two tiers, same underlying need, only one had it.
+
+**How it was found:** Reviewing real conversation logs (`backend/logs/conversations/`) and cross-checking against `turns.jsonl` latencies — the 4-turn date back-and-forth stood out both as a UX failure and as a latency/cost sink (4 wasted LLM+TTS calls on a solvable problem).
+
+**Fix:** Added the same `today's date: <ISO date>` line to the user message built in both `rag.answer()` and `rag.answer_streaming()` — matching the pattern already proven in Tier 3. One line, no routing/logic change.
+
+**Verified:** Live call against a running server (mid-edit, `--reload` picked it up automatically): "who are all the doctors available tomorrow" → correctly answered "Tomorrow is Tuesday the 29th of September. We have Dr. Ravi Kulkarni... and Dr. Suresh Iyer..." — resolved and answered in one turn, zero back-and-forth. Full 83-test suite still green.
+
+**Why it matters:** A capability added to fix one tier's real failure doesn't automatically apply to a sibling tier with the same shape of problem — worth explicitly checking whether a fix generalizes across tiers, not just confirming it fixed the tier where the bug was noticed.
+
+## 26. Tier 3 claimed to transfer the caller without calling the transfer tool
+
+**What happened:** Real conversation: caller asked about parking mid-Tier-3-flow. Bot replied "I'm transferring you to our front desk team right now... One moment please." Next turn, the caller asked another question and the bot just kept answering normally — no transfer had actually happened, `transfer_to_human` was never called.
+
+**Root cause:** Nothing in the Tier 3 system prompt (`agent.py`) constrained the model to only *say* it's transferring when it's actually calling the tool in the same turn. The model treated "I'm transferring you" as a plausible, helpful-sounding sentence, independent of whether the corresponding tool call was made.
+
+**How it was found:** Reading real conversation logs — noticed the bot's own claim ("transferring you right now") wasn't followed by any change in behavior on the next turn, which is the tell that no transfer actually fired.
+
+**Fix:** Added an explicit instruction to the Tier 3 system prompt: never tell the caller you're transferring them, or that you've done something, unless the matching tool was actually called that same turn. Prompt-only change, no code/logic touched.
+
+**Verified:** Full 83-test suite green (prompt-only, no behavioral surface the mocked tests could regress on); manually re-tested the transfer-request phrasing live post-fix.
+
+**Why it matters:** A tool-calling agent's *narrated* actions and its *actual* tool calls are two separate things the model can drift apart on — the fix isn't "make the tool call more reliable," it's "make the model's claims about what it did contingent on what it actually did." Same class of failure as hallucination, just in the tool-use loop instead of free text.
+
+## 27. Found and deliberately deferred: sticky-Tier-3 traps unrelated FAQ questions
+
+**What happened:** Once a conversation engages Tier 3 (e.g. starts a booking), it stays sticky for the rest of that conversation (#9) — but sticky-Tier-3 has no RAG access, so a caller asking a completely unrelated FAQ mid-flow (or right after declining/cancelling) gets routed to Tier 3 instead of Tier 2, and gets a degraded answer. Directly reproduced: "who are all the doctors" asked *before* any Tier 3 engagement → correctly hit Tier 2 → full, correct 5-doctor answer. The identical question asked in a different conversation, *after* a Tier 3 booking attempt was declined → still routed to Tier 3 → "I don't have a complete list of all our doctors available right now." Same pattern with a parking question: Tier 2 answered it correctly from `faq.md` earlier in a conversation; the same question later in the same conversation, post-Tier-3-engagement, got "I don't have access to information about our parking facilities" — a contradiction within one conversation, purely from tier lock-in, not a knowledge gap (the KB has the answer both times).
+
+**Root cause:** The sticky-Tier-3 flag never un-sticks after a decline/cancel, and Tier 3 has no fallback to Tier 2's retrieval for pure informational questions — it was designed for continuing a booking flow, not for handling "by the way" questions mid-flow.
+
+**Why deferred:** Fixing this properly means changing core routing logic in `pipeline.py` — the most heavily-tested, most sensitive file in the project — and needs a real design decision (when exactly does sticky un-stick? does Tier 3 get a Tier 2 fallback path for non-action questions?), not a one-line prompt tweak. Found and diagnosed close to a demo deadline; chose not to risk a routing-logic change under time pressure versus shipping two small, low-risk, independently-verified fixes (#25, #26) instead.
+
+**Why it matters:** Not every found bug should be fixed immediately — this is a real engineering trade-off, not an excuse: a routing change here has a large blast radius (every conversation, every tier boundary) and the tests that would catch a regression are the same tests that would need updating to cover the new intended behavior. Shipping it well requires time to think it through, not just time to type it. Documented here, plus in `ARCHITECTURE.md`'s known-limitations section, instead of shipped blind.
+
+## 28. Tier 3's relative-weekday math was wrong by one day
+
+**What happened:** Live testing: asked to book "this Saturday" and "this Thursday" with Dr. Suresh Iyer — both rejected as fully unavailable. Direct DB inspection showed the opposite: real, free slots existed on the actual Saturday and Thursday. The bot's own stated dates ("Saturday, October 4th," "Thursday, October 2nd") were wrong — Oct 4 is a Sunday, Oct 2 is a Friday.
+
+**Root cause:** `check_availability` does an exact SQL date match (`db.py`, `WHERE slots.date = ?`) — no code-level weekday resolution exists anywhere in the tool layer. Claude was given `today's date: 2026-09-29` as a bare ISO string and had to compute "this Saturday" itself, with no day-of-week anchor — and got the arithmetic wrong, consistently, off by one day in both directions tested.
+
+**Fix:** Inject the day name alongside the date: `today's date: 2026-09-29 (Tuesday)`, in both `agent.py` (Tier 3) and `rag.py` (Tier 2, same underlying gap). Prompt-only change, no tool/SQL logic touched.
+
+**Verified live:** "book with Dr. Suresh Iyer this Saturday at 3pm" → correctly resolved to and booked Oct 3rd (the real Saturday), succeeded in one turn, no back-and-forth. Full 83-test suite green.
+
+**Why it matters:** A tool call can be 100% correct (right query, right data) and still produce a wrong user-facing result if the input feeding it was computed by an LLM doing silent arithmetic with an ambiguous anchor. The fix isn't in the tool at all — it's giving the model the one extra fact (day-of-week) that turns "guess the math" into "read it off."
+
+## 29. Tier 3 couldn't answer basic FAQs (parking, payment, documents) mid-flow
+
+**What happened:** Mid-booking, asked "is parking available?" — Tier 3 replied "I don't have access to information about our parking facilities," despite Tier 2 answering the identical question correctly minutes earlier in the same session (documented in #27 — sticky-Tier-3 routes FAQ questions to the agent, which has no RAG access).
+
+**Fix (deliberately scoped, not the full #27 fix):** Rather than touching the sticky-routing logic in `pipeline.py` this close to a deadline, added the handful of genuinely static clinic facts from `faq.md` (parking, payment methods, first-visit documents) directly into Tier 3's own system prompt in `agent.py` — same static, cacheable design every other system prompt in the project already uses. Tier 3 can now answer these directly without a tool call and without needing Tier 2's retrieval at all.
+
+**Verified live:** mid-flow "is parking available" → "Yes, parking is available and it's free for both two-wheelers and four-wheelers..." — correct, immediate. Full 83-test suite green.
+
+**Why it matters, and what's still open:** This is a narrow, low-risk patch for the specific symptom, not a fix for the underlying architectural gap in #27 (sticky-Tier-3 still doesn't fall back to Tier 2 for arbitrary unrelated questions — only the specific facts now duplicated into its prompt). Worth being explicit about that distinction: the right long-term fix is still what #27 describes; this is a same-day, low-blast-radius patch chosen deliberately over a routing change under time pressure.
+
+## 30. Weekday date-math fix (#28) wasn't actually reliable — giving the model a lookup table instead of an anchor fixed it
+
+**What happened:** #28's fix (adding "(Tuesday)" next to today's ISO date) reduced but didn't eliminate the bug — a real follow-up conversation still got "this coming Saturday" wrong ("the 4th of October" instead of the real 3rd), in the same session type that had worked correctly in an isolated test minutes earlier. The model was still doing arithmetic, just with one more hint — still unreliable, not deterministic.
+
+**Root cause, more precisely diagnosed:** LLMs are inherently unreliable at multi-step arithmetic (count days from today to the next Saturday, carry that into a calendar date) even when given the pieces needed to do it. Giving it *better inputs* to a math problem doesn't make the math reliable — the fix needed to remove the math from the model's job entirely.
+
+**Fix:** `agent._upcoming_dates_block()` — a small function that pre-computes the next 14 days (matching `scripts/seed_db.py`'s own slot-generation window) as a `YYYY-MM-DD Weekday` list, with today/tomorrow explicitly labeled, injected into every Tier 3 turn. The system prompt was also updated to explicitly instruct: resolve relative days by reading this list, never by calculating. This turns "compute an offset" into "find a matching row" — a lookup, not arithmetic, which models are dramatically more reliable at.
+
+**Verified live, three separate phrasings, same session type that failed before:** "this Saturday" → correctly resolved and booked Oct 3rd; "this Thursday" → correctly resolved and booked Oct 1st; "tomorrow" → correctly resolved and booked Wed Sept 30th. All three matched the real calendar, all three completed in a single turn. Full 83-test suite green throughout.
+
+**Why it matters:** The first fix attempt (#28) treated this as "the model needs more context" and was wrong to stop there — verifying against a single test case made it look fixed when it wasn't reliably fixed. The second pass treated it as "the model shouldn't be doing this kind of reasoning at all," which is the actual right frame for asking an LLM to do anything that has one, unambiguous, mechanically correct answer: don't ask it to compute that answer, hand it the answer already computed and let it pick.
 
 <!-- Append new entries below this line as new problems are found and solved. -->

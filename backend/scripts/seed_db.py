@@ -38,7 +38,8 @@ CREATE TABLE appointments (
     time TEXT NOT NULL,
     patient_name TEXT NOT NULL,
     patient_phone TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'confirmed'
+    status TEXT NOT NULL DEFAULT 'confirmed',
+    notes TEXT
 );
 
 CREATE TABLE refill_requests (
@@ -48,6 +49,14 @@ CREATE TABLE refill_requests (
     doctor_name TEXT,
     status TEXT NOT NULL DEFAULT 'pending review',
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE conversation_state (
+    conversation_id TEXT PRIMARY KEY,
+    agent_history TEXT NOT NULL DEFAULT '[]',
+    rag_history TEXT NOT NULL DEFAULT '[]',
+    last_invited_action INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -61,6 +70,7 @@ def main():
         DROP TABLE IF EXISTS appointments;
         DROP TABLE IF EXISTS refill_requests;
         DROP TABLE IF EXISTS doctors;
+        DROP TABLE IF EXISTS conversation_state;
     """)
     conn.executescript(SCHEMA)
 

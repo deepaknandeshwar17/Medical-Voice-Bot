@@ -12,6 +12,13 @@ TIMINGS_PATH = REPO_ROOT / "backend" / "data" / "clinic_kb" / "timings.json"
 _timings = json.loads(TIMINGS_PATH.read_text(encoding="utf-8"))
 
 
+def list_appointments(patient_phone: str) -> dict:
+    appointments = db.list_appointments(patient_phone)
+    if not appointments:
+        return {"found": False, "appointments": [], "message": "No active appointments found for that phone number."}
+    return {"found": True, "appointments": appointments}
+
+
 def check_availability(date: str, specialty: str | None = None, doctor_name: str | None = None) -> dict:
     slots = db.find_available_slots(date=date, specialty=specialty, doctor_name=doctor_name)
     if not slots:
@@ -19,8 +26,15 @@ def check_availability(date: str, specialty: str | None = None, doctor_name: str
     return {"available": True, "slots": slots}
 
 
-def book_appointment(doctor_name: str, date: str, time: str, patient_name: str, patient_phone: str) -> dict:
-    return db.book_appointment(doctor_name, date, time, patient_name, patient_phone)
+def book_appointment(
+    doctor_name: str,
+    date: str,
+    time: str,
+    patient_name: str,
+    patient_phone: str,
+    notes: str | None = None,
+) -> dict:
+    return db.book_appointment(doctor_name, date, time, patient_name, patient_phone, notes)
 
 
 def cancel_appointment(
@@ -56,6 +70,21 @@ def transfer_to_human() -> dict:
 
 TOOL_SCHEMAS = [
     {
+        "name": "list_appointments",
+        "description": (
+            "Look up a patient's existing active appointments by phone number. Use this whenever "
+            "a caller wants to know what they have booked, or wants to cancel/reschedule but doesn't "
+            "remember the date — look it up here first instead of asking them to already know it."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "patient_phone": {"type": "string"},
+            },
+            "required": ["patient_phone"],
+        },
+    },
+    {
         "name": "check_availability",
         "description": (
             "Check available appointment time slots for a given date, optionally filtered "
@@ -85,6 +114,14 @@ TOOL_SCHEMAS = [
                 "time": {"type": "string", "description": "Time in HH:MM 24-hour format."},
                 "patient_name": {"type": "string"},
                 "patient_phone": {"type": "string"},
+                "notes": {
+                    "type": "string",
+                    "description": (
+                        "Brief non-diagnostic note for the doctor's reference, based ONLY on what the "
+                        "caller told you (e.g. 'cough for 3 days, no fever'). Never your own medical "
+                        "judgment, never a diagnosis or suggested cause — just what they said, briefly."
+                    ),
+                },
             },
             "required": ["doctor_name", "date", "time", "patient_name", "patient_phone"],
         },
@@ -142,6 +179,7 @@ TOOL_SCHEMAS = [
 ]
 
 TOOL_FUNCTIONS = {
+    "list_appointments": list_appointments,
     "check_availability": check_availability,
     "book_appointment": book_appointment,
     "cancel_appointment": cancel_appointment,

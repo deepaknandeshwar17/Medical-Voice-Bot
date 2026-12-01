@@ -15,7 +15,7 @@ import time
 
 from app.config import REPO_ROOT, settings
 from app.core import agent, intent_cache, rag, safety
-from app.services import sarvam_client
+from app.services import db, sarvam_client
 from app.utils.audio_utils import cached_filename, save_turn_audio
 from app.utils.logging_config import log_conversation_turn, log_turn
 
@@ -46,6 +46,8 @@ INVITES_ACTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+PRICE_WORDS_PATTERN = re.compile(r"\b(price|prices|cost|costs|how much|fee|fees|charge|charges|rupees)\b", re.IGNORECASE)
+
 # in-memory per-conversation state — fine for a local demo, not persisted across restarts
 _conversations: dict[str, list[dict]] = {}       # Tier 3 (agent) message history, Anthropic tool-call format
 _rag_histories: dict[str, list[dict]] = {}       # Tier 2 (RAG) message history, plain text turns
@@ -61,8 +63,49 @@ def _is_affirmative(transcript: str) -> bool:
     return bool(AFFIRMATIVE_PATTERN.search(transcript.strip()))
 
 
+def _check_intent(transcript: str) -> dict | None:
+    """intent_cache.check(), except services_offered's canned reply has no pricing info
+    in it — a genuine price question ("how much do your services cost?") can still match
+    that intent purely on embedding similarity (it's topically about services), which
+    then gives the caller an unhelpful non-answer instead of falling through to Tier 2,
+    which answers pricing correctly via retrieval. See ENGINEERING_LOG.md #23."""
+    hit = intent_cache.check(transcript)
+    if hit and hit["intent_id"] == "services_offered" and PRICE_WORDS_PATTERN.search(transcript):
+        return None
+    return hit
+
+
 def _reply_invites_action(reply_text: str) -> bool:
     return bool(INVITES_ACTION_PATTERN.search(reply_text))
+
+
+def _warm_conversation_state(conversation_id: str) -> None:
+    """The in-memory dicts above are fast but wiped on every server restart — even
+    though the browser keeps the same conversation_id, a restart mid-conversation
+    used to make the agent start blind, re-asking for details it was already given.
+    On a cache miss (conversation_id genuinely new to this process), fall back to
+    loading whatever was last persisted to SQLite. Cheap: only runs when nothing's
+    already in memory for this conversation, which is the common case after the
+    very first turn of any given process lifetime."""
+    if conversation_id in _conversations or conversation_id in _rag_histories:
+        return
+    persisted = db.load_conversation_state(conversation_id)
+    if persisted is None:
+        return
+    if persisted["agent_history"]:
+        _conversations[conversation_id] = persisted["agent_history"]
+    if persisted["rag_history"]:
+        _rag_histories[conversation_id] = persisted["rag_history"]
+    _last_invited_action[conversation_id] = persisted["last_invited_action"]
+
+
+def _persist_conversation_state(conversation_id: str) -> None:
+    db.save_conversation_state(
+        conversation_id,
+        agent_history=_conversations.get(conversation_id, []),
+        rag_history=_rag_histories.get(conversation_id, []),
+        last_invited_action=_last_invited_action.get(conversation_id, False),
+    )
 
 
 async def run_turn(
@@ -110,9 +153,11 @@ async def _route_and_respond(
             "latency_ms": latency,
         }
 
+    _warm_conversation_state(conversation_id)
+
     t0 = time.perf_counter()
     safety_hit = safety.check(transcript)
-    intent_hit = None if safety_hit else intent_cache.check(transcript)
+    intent_hit = None if safety_hit else _check_intent(transcript)
     latency["routing"] = round((time.perf_counter() - t0) * 1000)
 
     tier: str
@@ -180,6 +225,7 @@ async def _route_and_respond(
         latency["tts"] = round((time.perf_counter() - t0) * 1000)
 
     _last_invited_action[conversation_id] = _reply_invites_action(reply_text)
+    _persist_conversation_state(conversation_id)
 
     latency["total"] = round((time.perf_counter() - t_total_start) * 1000)
 
@@ -250,8 +296,10 @@ async def _stream_route_and_respond(
         }
         return
 
+    _warm_conversation_state(conversation_id)
+
     safety_hit = safety.check(transcript)
-    intent_hit = None if safety_hit else intent_cache.check(transcript)
+    intent_hit = None if safety_hit else _check_intent(transcript)
     is_tier2 = not safety_hit and not intent_hit and not (
         conversation_id in _conversations
         or _looks_like_action(transcript)
@@ -338,6 +386,7 @@ async def _stream_route_and_respond(
 
     _rag_histories[conversation_id] = updated_rag_history
     _last_invited_action[conversation_id] = _reply_invites_action(display_text)
+    _persist_conversation_state(conversation_id)
 
     log_turn(
         conversation_id=conversation_id,
@@ -364,3 +413,4 @@ def reset_conversation(conversation_id: str) -> None:
     _conversations.pop(conversation_id, None)
     _rag_histories.pop(conversation_id, None)
     _last_invited_action.pop(conversation_id, None)
+    db.delete_conversation_state(conversation_id)
